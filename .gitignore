@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# macOS
+.DS_Store
+
+# Generated dashboard outputs
+executive_dashboard.xlsx
+dashboard_blue.xlsx
+dashboard_gray.xlsx

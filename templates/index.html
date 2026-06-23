@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ExecuSheet — Executive Dashboard Generator</title>
+  <style>
+    :root {
+      --blue: #1F4E78;
+      --accent: #4472C4;
+      --bg: #f4f6fa;
+      --card: #ffffff;
+      --text: #1c2733;
+      --muted: #6b7785;
+      --border: #d9e1f2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      background: var(--card);
+      width: 100%;
+      max-width: 540px;
+      border-radius: 16px;
+      box-shadow: 0 10px 40px rgba(31, 78, 120, 0.12);
+      overflow: hidden;
+    }
+    .header {
+      background: linear-gradient(135deg, var(--blue), var(--accent));
+      color: #fff;
+      padding: 32px 32px 28px;
+    }
+    .header h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.5px; }
+    .header p { margin: 0; opacity: 0.9; font-size: 14px; }
+    .body { padding: 28px 32px 32px; }
+    .step { font-size: 13px; color: var(--muted); margin-bottom: 18px; }
+    .step b { color: var(--text); }
+    label { display: block; font-weight: 600; font-size: 14px; margin: 18px 0 8px; }
+    .drop {
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 26px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .drop:hover { border-color: var(--accent); background: #f9fbfd; }
+    .drop.has-file { border-color: var(--accent); background: #f1f5fc; }
+    .drop .icon { font-size: 30px; }
+    .drop .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
+    .drop .filename { font-weight: 600; color: var(--blue); margin-top: 8px; word-break: break-all; }
+    input[type="file"] { display: none; }
+    select {
+      width: 100%;
+      padding: 11px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 14px;
+      background: #fff;
+      color: var(--text);
+    }
+    button {
+      width: 100%;
+      margin-top: 24px;
+      padding: 14px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #fff;
+      background: var(--blue);
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background .15s;
+    }
+    button:hover { background: var(--accent); }
+    .flash {
+      background: #fdecec;
+      color: #9b1c1c;
+      border: 1px solid #f5c2c2;
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-size: 13px;
+      margin-bottom: 18px;
+    }
+    .foot { text-align: center; font-size: 12px; color: var(--muted); margin-top: 20px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <h1>📊 ExecuSheet</h1>
+      <p>Turn a raw spreadsheet into a polished executive dashboard.</p>
+    </div>
+    <div class="body">
+      {% with messages = get_flashed_messages() %}
+        {% if messages %}
+          {% for m in messages %}<div class="flash">⚠️ {{ m }}</div>{% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      <div class="step">
+        <b>1.</b> Upload your <b>.xlsx</b> &nbsp;→&nbsp; <b>2.</b> Pick a theme &nbsp;→&nbsp; <b>3.</b> Download the dashboard
+      </div>
+
+      <form action="{{ url_for('generate') }}" method="post" enctype="multipart/form-data">
+        <label for="file">Your Excel file</label>
+        <div class="drop" id="drop" onclick="document.getElementById('file').click()">
+          <div class="icon">📁</div>
+          <div class="hint">Click to choose a <b>.xlsx</b> file</div>
+          <div class="filename" id="filename"></div>
+        </div>
+        <input type="file" id="file" name="file" accept=".xlsx" required />
+
+        <label for="theme">Dashboard theme</label>
+        <select id="theme" name="theme">
+          {% for value, label in themes.items() %}
+            <option value="{{ value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+
+        <button type="submit">Generate Dashboard ↓</button>
+      </form>
+
+      <div class="foot">Runs locally · your data never leaves your machine</div>
+    </div>
+  </div>
+
+  <script>
+    const input = document.getElementById('file');
+    const drop = document.getElementById('drop');
+    const filename = document.getElementById('filename');
+    input.addEventListener('change', () => {
+      if (input.files.length) {
+        filename.textContent = input.files[0].name;
+        drop.classList.add('has-file');
+      } else {
+        filename.textContent = '';
+        drop.classList.remove('has-file');
+      }
+    });
+  </script>
+</body>
+</html>
