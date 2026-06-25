@@ -6,7 +6,8 @@ fromactiongenerateand智能putplacemapexpress
 from typing import List, Optional
 import openpyxl
 from openpyxl.chart import LineChart, BarChart, PieChart, Reference
-from openpyxl.chart.marker import DataPoint
+from openpyxl.chart.marker import DataPoint, Marker
+from openpyxl.utils import column_index_from_string
 
 from skills.skill_1_skeleton import SkeletonInfo, DataType
 from themes import get_theme, ThemeColors
@@ -114,14 +115,10 @@ def add_chart(
     ws = workbook.active
     theme_colors = get_theme(theme)
     
-    # certainmapexpresstype
-    if chart_type == "auto":
-        chart_type = detect_chart_type(skeleton)
-    
     # certaindatacolumn
     if series_columns is None:
         series_columns = skeleton.numeric_columns[:3]  # mostmany 3  datacolumn
-    
+
     # certainCategorycolumn
     if category_column is None:
         # good先use第one textordatecolumn
@@ -129,40 +126,73 @@ def add_chart(
             category_column = skeleton.date_columns[0]
         elif skeleton.text_columns:
             category_column = skeleton.text_columns[0]
-    
+
+    is_date_axis = category_column in skeleton.date_columns
+
+    # Split the series into magnitude columns and rate/percentage columns. Plotting
+    # a 0–1 rate on the same axis as a 0–100k amount makes the rate a flat line at
+    # zero, so rate columns go on a SECONDARY axis instead (combo chart).
+    def _is_rate(c: str) -> bool:
+        info = skeleton.columns.get(c)
+        return bool(info) and info.data_type == DataType.PERCENTAGE
+
+    value_cols = [c for c in series_columns if not _is_rate(c)]
+    rate_cols = [c for c in series_columns if _is_rate(c)]
+
+    # If every selected series is a rate, just plot them on the primary axis.
+    if not value_cols:
+        value_cols, rate_cols = rate_cols, []
+
+    # Decide the primary chart kind. When amounts AND a rate coexist we build a
+    # combo (columns for the amounts, line for the rate on a 2nd axis) — the
+    # classic, readable executive view.
+    if chart_type == "auto":
+        if is_date_axis and not (rate_cols and value_cols):
+            primary_kind = "line"
+        else:
+            primary_kind = detect_chart_type(skeleton) if not (rate_cols and value_cols) else "bar"
+            if primary_kind == "pie" and len(value_cols) > 1:
+                primary_kind = "bar"
+    else:
+        primary_kind = chart_type
+
     # createmapexpressto象
-    if chart_type == "line":
+    if primary_kind == "line":
         chart = LineChart()
-        chart.title = title or "Trend"
-        chart.style = 12  # mapexpressstyle
+        chart.title = title or "Performance Trend"
+        chart.style = 12
         chart.y_axis.title = "Value"
-        chart.x_axis.title = "Time" if category_column in skeleton.date_columns else "Category"
-    elif chart_type == "pie":
+        chart.x_axis.title = "Time" if is_date_axis else "Category"
+    elif primary_kind == "pie":
         chart = PieChart()
-        chart.title = title or "compositional analysis"
+        chart.title = title or "Composition"
         chart.style = 10
     else:  # bar (default)
         chart = BarChart()
-        chart.type = "col"  # bar chart（竖to）
-        chart.title = title or "Comparison"
-        chart.style = 11
+        chart.type = "col"
+        chart.title = title or ("Performance Trend" if is_date_axis else "Performance Comparison")
+        chart.style = 10
         chart.y_axis.title = "Value"
-        chart.x_axis.title = "Category"
-    
-    # 添adddata
-    for col_letter in series_columns:
-        col_index = ord(col_letter) - ord('A') + 1
-        series_range = Reference(
-            ws,
-            min_col=col_index,
-            min_row=skeleton.header_row,
-            max_row=skeleton.data_end_row
-        )
-        chart.add_data(series_range, titles_from_data=True)
-    
+        chart.x_axis.title = "Time" if is_date_axis else "Category"
+
+    def _add_series(target_chart, cols):
+        for col_letter in cols:
+            col_index = column_index_from_string(col_letter)
+            series_range = Reference(
+                ws,
+                min_col=col_index,
+                min_row=skeleton.header_row,
+                max_row=skeleton.data_end_row
+            )
+            target_chart.add_data(series_range, titles_from_data=True)
+
+    # Primary axis: magnitude columns.
+    _add_series(chart, value_cols)
+
     # 添addCategory（X 轴marksignature）
+    categories = None
     if category_column:
-        cat_col_index = ord(category_column) - ord('A') + 1
+        cat_col_index = column_index_from_string(category_column)
         categories = Reference(
             ws,
             min_col=cat_col_index,
@@ -170,7 +200,36 @@ def add_chart(
             max_row=skeleton.data_end_row
         )
         chart.set_categories(categories)
-    
+
+    # Primary axis polish: thousands on values, clean date labels, line markers.
+    if primary_kind != "pie":
+        chart.y_axis.number_format = "#,##0"
+        chart.y_axis.majorGridlines = None  # lighter, less cluttered look
+        if is_date_axis:
+            chart.x_axis.number_format = "yyyy-mm-dd"
+        if primary_kind == "line":
+            for s in chart.series:
+                s.smooth = False
+                s.marker = Marker(symbol="circle", size=6)
+
+    # Secondary axis: rate columns as an overlaid line chart (not for pie charts).
+    if rate_cols and primary_kind != "pie":
+        rate_chart = LineChart()
+        _add_series(rate_chart, rate_cols)
+        if categories is not None:
+            rate_chart.set_categories(categories)
+        for s in rate_chart.series:
+            s.smooth = False
+            s.marker = Marker(symbol="diamond", size=6)
+        # Give the rate series its own right-hand axis so its scale is independent.
+        rate_chart.y_axis.axId = 200
+        rate_chart.y_axis.title = "Rate"
+        rate_chart.y_axis.number_format = "0%"
+        rate_chart.y_axis.majorGridlines = None
+        rate_chart.y_axis.crosses = "max"
+        chart.y_axis.crosses = "autoZero"
+        chart += rate_chart
+
     # Calculate chart position
     top_row, left_col = calculate_chart_position(skeleton, position=position)
     chart_anchor = ws.cell(row=top_row, column=left_col).coordinate

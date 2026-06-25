@@ -32,6 +32,7 @@ class ColumnInfo:
     data_type: DataType      # Data type
     non_empty_count: int     # Non-empty cell count
     sample_values: List[Any] = field(default_factory=list)  # Sample values (first 3)
+    numeric_values: List[float] = field(default_factory=list)  # All cached numeric values (for robust KPI calc)
     
     def __repr__(self):
         return f"Column({self.column_letter}: {self.header_name} [{self.data_type.value}], count={self.non_empty_count})"
@@ -102,32 +103,26 @@ def _infer_data_type(value: Any) -> DataType:
     if isinstance(value, datetime):
         return DataType.DATE
     
-    # Check for number
+    # Check for number. NOTE: do NOT infer PERCENTAGE from the value range here —
+    # a bare float in [0, 1] is just as likely a price, score or ratio. Percentage
+    # is decided at the column level (see _refine_percentage) using the cell number
+    # format and the header name, which is far less error-prone.
     if isinstance(value, (int, float)):
-        # Check for percentage format
-        if isinstance(value, float) and 0 <= value <= 1:
-            return DataType.PERCENTAGE
         return DataType.INTEGER if isinstance(value, int) else DataType.FLOAT
-    
+
     # Check for string
     if isinstance(value, str):
         # Try to convert to number
         try:
             float_val = float(value)
-            if float_val.is_integer():
-                return DataType.INTEGER
-            elif 0 <= float_val <= 1:
-                return DataType.PERCENTAGE
-            else:
-                return DataType.FLOAT
+            return DataType.INTEGER if float_val.is_integer() else DataType.FLOAT
         except ValueError:
             pass
-        
+
         # Try to convert to date
         date_formats = [
             "%Y-%m-%d", "%Y/%m/%d", "%Y-%m-%d %H:%M:%S",
             "%d-%m-%Y", "%d/%m/%Y", "%m-%d-%Y", "%m/%d/%Y",
-            "%Yyear%mmonth%dday", "%mmonth%dday"
         ]
         for fmt in date_formats:
             try:
@@ -144,6 +139,41 @@ def _infer_data_type(value: Any) -> DataType:
         return DataType.TEXT
     
     return DataType.UNKNOWN
+
+
+# Header keywords that strongly suggest a column holds a rate/percentage.
+_RATE_KEYWORDS = ("rate", "ratio", "growth", "margin", "percent", "pct", "share", "%")
+
+
+def _refine_percentage(
+    primary_type: DataType,
+    header_name: str,
+    number_formats: List[str],
+    numeric_values: List[float],
+) -> DataType:
+    """
+    Decide whether a numeric column is actually a percentage/rate.
+
+    A column is treated as a percentage when EITHER:
+      * any of its cells uses a '%' number format (strong, explicit signal), OR
+      * its header name looks rate-like AND every value sits within [-1, 1]
+        (e.g. a "Growth Rate" column stored as bare 0.05 with 'General' format).
+
+    This replaces the old "any float in [0, 1] is a percentage" rule, which
+    wrongly flagged prices, scores and ratios.
+    """
+    if primary_type not in (DataType.INTEGER, DataType.FLOAT):
+        return primary_type
+
+    if any("%" in (fmt or "") for fmt in number_formats):
+        return DataType.PERCENTAGE
+
+    header_lower = (header_name or "").lower()
+    looks_like_rate = any(kw in header_lower for kw in _RATE_KEYWORDS)
+    if looks_like_rate and numeric_values and all(-1 <= v <= 1 for v in numeric_values):
+        return DataType.PERCENTAGE
+
+    return primary_type
 
 
 def _get_data_range(ws: Worksheet) -> Tuple[int, int, int, int]:
@@ -244,11 +274,13 @@ def detect_skeleton(file_path: str, sheet_name: Optional[str] = None) -> Skeleto
         data_types = []
         non_empty_count = 0
         sample_values = []
-        
+        numeric_values: List[float] = []
+        number_formats: List[str] = []
+
         for row_idx in range(data_start_row, data_end_row + 1):
             cell = ws.cell(row=row_idx, column=col_idx)
             value = cell.value
-            
+
             if value is not None and value != "":
                 non_empty_count += 1
                 dt = _infer_data_type(value)
@@ -256,7 +288,10 @@ def detect_skeleton(file_path: str, sheet_name: Optional[str] = None) -> Skeleto
                     data_types.append(dt)
                 if len(sample_values) < 3:
                     sample_values.append(value)
-        
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    numeric_values.append(float(value))
+                    number_formats.append(cell.number_format)
+
         # Infer primary data type of column (voting)
         if data_types:
             # findmost frequent type
@@ -266,14 +301,18 @@ def detect_skeleton(file_path: str, sheet_name: Optional[str] = None) -> Skeleto
             primary_type = max(type_counts, key=type_counts.get)
         else:
             primary_type = DataType.UNKNOWN
-        
+
+        # Refine numeric columns into PERCENTAGE when the format/header warrants it.
+        primary_type = _refine_percentage(primary_type, header_name, number_formats, numeric_values)
+
         col_info = ColumnInfo(
             column_letter=col_letter,
             column_index=col_idx,
             header_name=header_name,
             data_type=primary_type,
             non_empty_count=non_empty_count,
-            sample_values=sample_values
+            sample_values=sample_values,
+            numeric_values=numeric_values
         )
         
         columns[col_letter] = col_info

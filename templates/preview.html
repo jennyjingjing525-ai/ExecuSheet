@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Preview — ExecuSheet</title>
+  <style>
+    :root {
+      --blue: #1F4E78;
+      --accent: #4472C4;
+      --bg: #f4f6fa;
+      --card: #ffffff;
+      --text: #1c2733;
+      --muted: #6b7785;
+      --border: #d9e1f2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border-radius: 16px;
+      box-shadow: 0 10px 40px rgba(31, 78, 120, 0.12);
+      overflow: hidden;
+    }
+    .header {
+      background: linear-gradient(135deg, var(--blue), var(--accent));
+      color: #fff;
+      padding: 26px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .header h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: -0.5px; }
+    .header p { margin: 0; opacity: 0.9; font-size: 13px; }
+    .body { padding: 24px 32px 30px; }
+    .meta {
+      display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px;
+    }
+    .chip {
+      background: #eef3fb; color: var(--blue);
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 6px 14px; font-size: 13px; font-weight: 600;
+    }
+    .chip.muted { background: #f4f6fa; color: var(--muted); font-weight: 500; }
+    .preview-box {
+      border: 1px solid var(--border); border-radius: 12px;
+      overflow: auto; max-height: 60vh; background: #fff;
+      padding: 4px;
+    }
+    .note {
+      font-size: 13px; color: var(--muted); margin: 14px 2px 0;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .actions { display: flex; gap: 12px; margin-top: 24px; flex-wrap: wrap; }
+    .btn {
+      flex: 1 1 200px;
+      padding: 14px; font-size: 15px; font-weight: 700;
+      border: none; border-radius: 10px; cursor: pointer; text-align: center;
+      text-decoration: none; transition: background .15s, color .15s;
+    }
+    .btn-primary { color: #fff; background: var(--blue); }
+    .btn-primary:hover { background: var(--accent); }
+    .btn-secondary {
+      color: var(--muted); background: #fff; border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { background: #f4f6fa; color: var(--text); }
+    .actions form { flex: 1 1 200px; display: flex; margin: 0; }
+    .actions form .btn { flex: 1; }
+    .flash {
+      background: #fdecec; color: #9b1c1c; border: 1px solid #f5c2c2;
+      border-radius: 10px; padding: 11px 14px; font-size: 13px; margin-bottom: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="header">
+        <div>
+          <h1>📊 Dashboard preview</h1>
+          <p>Review the result below, then download it — nothing is saved unless you choose to.</p>
+        </div>
+        <span class="chip" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3);">
+          Theme: {{ theme_label }}
+        </span>
+      </div>
+      <div class="body">
+        {% with messages = get_flashed_messages() %}
+          {% if messages %}
+            {% for m in messages %}<div class="flash">⚠️ {{ m }}</div>{% endfor %}
+          {% endif %}
+        {% endwith %}
+
+        <div class="meta">
+          <span class="chip muted">{{ summary.rows }} rows × {{ summary.cols }} cols</span>
+          {% if summary.kpis %}
+            <span class="chip">KPIs: {{ summary.kpis | join(', ') }}</span>
+          {% endif %}
+        </div>
+
+        <div class="preview-box">
+          {{ table_html | safe }}
+        </div>
+
+        {% if chart_count %}
+          <div class="note">
+            📈 {{ chart_count }} chart{{ 's' if chart_count > 1 else '' }} included — charts render when you open the file in Excel (they can't be shown in this HTML preview).
+          </div>
+        {% endif %}
+
+        <div class="actions">
+          <a class="btn btn-primary" href="{{ url_for('download', token=token) }}">⬇ Download {{ download_name }}</a>
+          <form method="post" action="{{ url_for('discard', token=token) }}">
+            <button type="submit" class="btn btn-secondary">Discard &amp; start over</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -5,38 +5,65 @@ Auto-generate executive summary KPI cards
 
 from typing import List, Optional, Dict, Tuple
 import openpyxl
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import get_column_letter, column_index_from_string
 
 from skills.skill_1_skeleton import SkeletonInfo, DataType
 from themes import get_theme, ThemeColors, create_kpi_style, create_kpi_label_style
 
 
-def _calculate_kpi_value(workbook: openpyxl.Workbook, skeleton: SkeletonInfo, col_letter: str, metric: str) -> float:
+# Short suffix shown on the KPI label so the reader knows how the number was aggregated.
+_METRIC_SUFFIX = {
+    "SUM": "Total",
+    "AVG": "Avg",
+    "MAX": "Max",
+    "MIN": "Min",
+    "COUNT": "Count",
+}
+
+
+def _format_kpi_display(value: float, number_format: str) -> str:
+    """Approximate how Excel will render the KPI value, for width estimation."""
+    if not isinstance(value, (int, float)):
+        return str(value)
+    if "%" in number_format:
+        return f"{value * 100:.1f}%"
+    if "0.00" in number_format:
+        return f"{value:,.2f}"
+    return f"{value:,.0f}"
+
+
+def _default_metric(data_type: DataType) -> str:
     """
-    Calculate KPI values
-    
+    Pick a sensible aggregation for a column based on its type.
+
+    Summing a rate/percentage is meaningless (e.g. summing growth rates), so
+    those default to AVG; magnitude columns (currency, counts, amounts) default
+    to SUM.
+    """
+    if data_type == DataType.PERCENTAGE:
+        return "AVG"
+    return "SUM"
+
+
+def _calculate_kpi_value(skeleton: SkeletonInfo, col_letter: str, metric: str) -> float:
+    """
+    Calculate a KPI value from the cached numeric values captured during skeleton
+    detection (data_only), so formula-based source files still produce real numbers.
+
     Args:
-        workbook: openpyxl Workbook
         skeleton: SkeletonInfo
         col_letter: column letter
-        metric: statisticswaymodel ('SUM', 'AVG', 'MAX', 'MIN', 'COUNT')
-    
+        metric: aggregation ('SUM', 'AVG', 'MAX', 'MIN', 'COUNT')
+
     Returns:
-        Calculateresultresult
+        Aggregated value (0 when the column has no numeric data)
     """
-    ws = workbook.active
-    col_index = ord(col_letter) - ord('A') + 1
-    
-    values = []
-    for row_idx in range(skeleton.data_start_row, skeleton.data_end_row + 1):
-        cell = ws.cell(row=row_idx, column=col_index)
-        value = cell.value
-        if value is not None and isinstance(value, (int, float)):
-            values.append(value)
-    
+    col_info = skeleton.columns.get(col_letter)
+    values = list(col_info.numeric_values) if col_info else []
+
     if not values:
         return 0
-    
+
     if metric == "SUM":
         return sum(values)
     elif metric == "AVG":
@@ -58,7 +85,7 @@ def add_kpi_header(
     kpi_columns: Optional[List[str]] = None,
     kpi_labels: Optional[List[str]] = None,
     theme: str = "blue_executive",
-    kpi_metric: str = "SUM"
+    kpi_metric: str = "auto"
 ) -> openpyxl.Workbook:
     """
     【Skill 3】顶栏groupclassifier：添add KPI 卡period
@@ -70,7 +97,9 @@ def add_kpi_header(
         kpi_columns: from定righteousness KPI column映射。ifresultbring供，格modelaction {'KPImarksignature': 'column letter'}
         kpi_labels: KPI marksignaturecolumnexpress（and metrics to应）
         theme: themename
-        kpi_metric: statisticswaymodel ('SUM', 'AVG', 'MAX', 'MIN', 'COUNT')
+        kpi_metric: aggregation. 'auto' (default) picks per column by type — AVG for
+            rate/percentage columns, SUM for everything else. Pass an explicit
+            'SUM'/'AVG'/'MAX'/'MIN'/'COUNT' to force one for every card.
     
     Returns:
         Modified workbook
@@ -124,31 +153,50 @@ def add_kpi_header(
     label_style = create_kpi_label_style(theme_colors)
     value_style = create_kpi_style(theme_colors)
     
-    # 简aloneannouncebureau：each  KPI 占use 2 column
-    for idx, (label, col_letter) in enumerate(kpi_list):
-        card_start_col = idx * 2 + 1
-        card_end_col = (idx + 1) * 2
-        
-        # limitsystemat总column countrangeinside
-        if card_end_col > skeleton.col_count:
-            card_end_col = skeleton.col_count
-        
+    # Anchor each KPI card to the actual column it summarizes so the label/value
+    # sit directly above their own data column. A card spans from its column up to
+    # (but not including) the next metric's column; the last card runs to the end.
+    indexed = []
+    for label, col_letter in kpi_list:
+        try:
+            ci = column_index_from_string(col_letter)
+        except (ValueError, AttributeError):
+            ci = len(indexed) + 1
+        indexed.append((ci, label, col_letter))
+    indexed.sort(key=lambda t: t[0])
+
+    spans = []
+    for i, (ci, label, col_letter) in enumerate(indexed):
+        start_col = ci
+        end_col = (indexed[i + 1][0] - 1) if i + 1 < len(indexed) else skeleton.col_count
+        if end_col < start_col:
+            end_col = start_col
+        spans.append((start_col, end_col, label, col_letter))
+
+    for card_start_col, card_end_col, label, col_letter in spans:
+
         # merge label firstcell
         if card_end_col > card_start_col:
             label_cell_start = ws.cell(row=kpi_label_row, column=card_start_col)
             label_cell_end = ws.cell(row=kpi_label_row, column=card_end_col)
             ws.merge_cells(f"{label_cell_start.coordinate}:{label_cell_end.coordinate}")
         
-        # againSetmarksignaturevalue和格model
+        # Pick the aggregation for this column ('auto' => decide by data type).
+        col_info = skeleton.columns.get(col_letter)
+        col_type = col_info.data_type if col_info else DataType.UNKNOWN
+        metric = _default_metric(col_type) if kpi_metric == "auto" else kpi_metric
+
+        # againSetmarksignaturevalue和格model — annotate the label with how it was aggregated.
+        suffix = _METRIC_SUFFIX.get(metric, "")
         label_cell = ws.cell(row=kpi_label_row, column=card_start_col)
-        label_cell.value = label
+        label_cell.value = f"{label} ({suffix})" if suffix else label
         label_cell.font = label_style['font']
         label_cell.fill = label_style['fill']
         label_cell.alignment = label_style['alignment']
         label_cell.border = label_style['border']
-        
+
         # Calculate KPI value
-        kpi_value = _calculate_kpi_value(workbook, skeleton, col_letter, kpi_metric)
+        kpi_value = _calculate_kpi_value(skeleton, col_letter, metric)
         
         # merge firstvaluecell
         if card_end_col > card_start_col:
@@ -164,8 +212,10 @@ def add_kpi_header(
         value_cell.alignment = value_style['alignment']
         value_cell.border = value_style['border']
         
-        # Format数value
-        if col_letter in skeleton.numeric_columns:
+        # Format数value — a COUNT is always a plain integer regardless of column type.
+        if metric == "COUNT":
+            value_cell.number_format = "#,##0"
+        elif col_letter in skeleton.numeric_columns:
             col_info = skeleton.columns[col_letter]
             if col_info.data_type == DataType.PERCENTAGE:
                 value_cell.number_format = "0.0%"
@@ -173,10 +223,24 @@ def add_kpi_header(
                 value_cell.number_format = "#,##0.00"
             else:
                 value_cell.number_format = "#,##0"
-    
+
+        # Ensure the card is wide enough for the large-font value and the label,
+        # so Excel doesn't clip them (the value font is bigger than the data font,
+        # so the auto-width computed for the data table is not enough).
+        value_str = _format_kpi_display(kpi_value, value_cell.number_format)
+        # ~1.45 width units per char at size 14; longest label token at size 10 (~1.1).
+        needed = max(len(value_str) * 1.45,
+                     max((len(tok) for tok in label_cell.value.split()), default=0) * 1.1) + 2
+        span_letters = [get_column_letter(c) for c in range(card_start_col, card_end_col + 1)]
+        available = sum(ws.column_dimensions[cl].width or 8.43 for cl in span_letters)
+        if available < needed:
+            first = get_column_letter(card_start_col)
+            current = ws.column_dimensions[first].width or 8.43
+            ws.column_dimensions[first].width = current + (needed - available)
+
     # adjustintegraterowof the highest quality
-    ws.row_dimensions[kpi_label_row].height = 20
-    ws.row_dimensions[kpi_value_row].height = 28
+    ws.row_dimensions[kpi_label_row].height = 30  # room for wrapped two-line labels
+    ws.row_dimensions[kpi_value_row].height = 30
     
     return workbook
 

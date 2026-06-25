@@ -108,7 +108,7 @@
       {% endwith %}
 
       <div class="step">
-        <b>1.</b> Upload your <b>.xlsx</b> &nbsp;→&nbsp; <b>2.</b> Pick a theme &nbsp;→&nbsp; <b>3.</b> Download the dashboard
+        <b>1.</b> Upload your <b>.xlsx</b> &nbsp;→&nbsp; <b>2.</b> Pick a theme &nbsp;→&nbsp; <b>3.</b> Preview, then download
       </div>
 
       <form action="{{ url_for('generate') }}" method="post" enctype="multipart/form-data">
@@ -127,7 +127,7 @@
           {% endfor %}
         </select>
 
-        <button type="submit">Generate Dashboard ↓</button>
+        <button type="submit">Generate Preview →</button>
       </form>
 
       <div class="foot">Runs locally · your data never leaves your machine</div>

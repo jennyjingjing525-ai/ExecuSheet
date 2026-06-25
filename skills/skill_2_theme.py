@@ -4,7 +4,7 @@ Applyconfigurationcolortheme、Format、数字process
 """
 
 import openpyxl
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import get_column_letter, column_index_from_string
 from openpyxl.styles import Font, Alignment
 from typing import Optional
 
@@ -52,9 +52,9 @@ def inject_theme(
     # Applyheader格model
     for col_idx in range(skeleton.header_row, skeleton.header_row + 1):
         for col_letter in skeleton.columns.keys():
-            col_index = ord(col_letter) - ord('A') + 1
+            col_index = column_index_from_string(col_letter)
             cell = ws.cell(row=col_idx, column=col_index)
-            
+
             # Applystyle
             cell.font = header_style['font']
             cell.fill = header_style['fill']
@@ -67,13 +67,14 @@ def inject_theme(
         is_zebra = (row_idx % 2 == 0)
         
         for col_letter in skeleton.columns.keys():
-            col_index = ord(col_letter) - ord('A') + 1
+            col_index = column_index_from_string(col_letter)
             cell = ws.cell(row=row_idx, column=col_index)
             value = cell.value
             
-            # determine ifnumeric columns
+            # determine column kind
             is_numeric = col_letter in skeleton.numeric_columns
-            
+            is_date = col_letter in skeleton.date_columns
+
             # 选择style
             if is_numeric:
                 style = create_numeric_style(theme_colors, is_zebra)
@@ -82,6 +83,11 @@ def inject_theme(
                     cell.number_format = _get_number_format(value, skeleton.columns[col_letter].data_type)
             else:
                 style = create_data_style(theme_colors, is_zebra)
+                # Date columns are read back as datetimes with a 'h:mm:ss' format;
+                # show a clean date so neither the table nor the chart axis shows
+                # a spurious "0:00:00".
+                if is_date:
+                    cell.number_format = "yyyy-mm-dd"
             
             # Applystyle
             cell.font = style['font']
@@ -135,7 +141,7 @@ def _auto_adjust_column_width(ws, skeleton: SkeletonInfo, min_width: int = 12, m
         max_width: maximumcolumn宽
     """
     for col_letter in skeleton.columns.keys():
-        col_index = ord(col_letter) - ord('A') + 1
+        col_index = column_index_from_string(col_letter)
         col = ws.column_dimensions[col_letter]
         
         # Calculatemaximuminsidecontain宽degree

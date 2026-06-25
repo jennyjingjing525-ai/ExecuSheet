@@ -35,7 +35,7 @@ BLUE_EXECUTIVE = ThemeColors(
     border_color="D9E1F2",         # Light blue-gray
     kpi_bg="4472C4",               # Fresh blue
     kpi_text="FFFFFF",             # White
-    kpi_value_text="1F4E78"        # Deep blue
+    kpi_value_text="FFFFFF"        # White (high contrast on the blue card)
 )
 
 # ⚫ Investment gray theme - Serious style
@@ -47,7 +47,7 @@ GRAY_INVESTMENT = ThemeColors(
     border_color="CCCCCC",         # Medium gray
     kpi_bg="595959",               # Medium-deep gray
     kpi_text="FFFFFF",             # White
-    kpi_value_text="202020"        # Very deep gray
+    kpi_value_text="FFFFFF"        # White (high contrast on the gray card)
 )
 
 
@@ -135,7 +135,7 @@ def create_kpi_label_style(theme: ThemeColors) -> dict:
     return {
         'font': Font(name="Segoe UI", size=10, bold=True, color=theme.kpi_text),
         'fill': PatternFill(start_color=theme.kpi_bg, end_color=theme.kpi_bg, fill_type="solid"),
-        'alignment': Alignment(horizontal="center", vertical="center"),
+        'alignment': Alignment(horizontal="center", vertical="center", wrap_text=True),
         'border': Border(
             left=Side(border_style="medium", color=theme.kpi_text),
             right=Side(border_style="medium", color=theme.kpi_text),
