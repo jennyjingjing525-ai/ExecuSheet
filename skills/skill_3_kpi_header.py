@@ -175,43 +175,35 @@ def add_kpi_header(
 
     for card_start_col, card_end_col, label, col_letter in spans:
 
-        # merge label firstcell
-        if card_end_col > card_start_col:
-            label_cell_start = ws.cell(row=kpi_label_row, column=card_start_col)
-            label_cell_end = ws.cell(row=kpi_label_row, column=card_end_col)
-            ws.merge_cells(f"{label_cell_start.coordinate}:{label_cell_end.coordinate}")
-        
         # Pick the aggregation for this column ('auto' => decide by data type).
         col_info = skeleton.columns.get(col_letter)
         col_type = col_info.data_type if col_info else DataType.UNKNOWN
         metric = _default_metric(col_type) if kpi_metric == "auto" else kpi_metric
-
-        # againSetmarksignaturevalue和格model — annotate the label with how it was aggregated.
         suffix = _METRIC_SUFFIX.get(metric, "")
+        kpi_value = _calculate_kpi_value(skeleton, col_letter, metric)
+
+        # Style EVERY cell in the card span first — must happen BEFORE merging,
+        # because merged non-anchor cells become read-only and silently ignore
+        # later style assignments (which left the right half of a card white).
+        for c in range(card_start_col, card_end_col + 1):
+            lc = ws.cell(row=kpi_label_row, column=c)
+            lc.fill = label_style['fill']
+            lc.border = label_style['border']
+            vc = ws.cell(row=kpi_value_row, column=c)
+            vc.fill = value_style['fill']
+            vc.border = value_style['border']
+
+        # Anchor cells carry the text/value, font and alignment.
         label_cell = ws.cell(row=kpi_label_row, column=card_start_col)
         label_cell.value = f"{label} ({suffix})" if suffix else label
         label_cell.font = label_style['font']
-        label_cell.fill = label_style['fill']
         label_cell.alignment = label_style['alignment']
-        label_cell.border = label_style['border']
 
-        # Calculate KPI value
-        kpi_value = _calculate_kpi_value(skeleton, col_letter, metric)
-        
-        # merge firstvaluecell
-        if card_end_col > card_start_col:
-            value_cell_start = ws.cell(row=kpi_value_row, column=card_start_col)
-            value_cell_end = ws.cell(row=kpi_value_row, column=card_end_col)
-            ws.merge_cells(f"{value_cell_start.coordinate}:{value_cell_end.coordinate}")
-        
-        # againSet数value和格model
         value_cell = ws.cell(row=kpi_value_row, column=card_start_col)
         value_cell.value = kpi_value
         value_cell.font = value_style['font']
-        value_cell.fill = value_style['fill']
         value_cell.alignment = value_style['alignment']
-        value_cell.border = value_style['border']
-        
+
         # Format数value — a COUNT is always a plain integer regardless of column type.
         if metric == "COUNT":
             value_cell.number_format = "#,##0"
@@ -228,15 +220,26 @@ def add_kpi_header(
         # so Excel doesn't clip them (the value font is bigger than the data font,
         # so the auto-width computed for the data table is not enough).
         value_str = _format_kpi_display(kpi_value, value_cell.number_format)
-        # ~1.45 width units per char at size 14; longest label token at size 10 (~1.1).
-        needed = max(len(value_str) * 1.45,
-                     max((len(tok) for tok in label_cell.value.split()), default=0) * 1.1) + 2
+        label_str = label_cell.value
+        # Width must hold: the large-font value (~1.45 units/char at size 14), and
+        # the bold label wrapped onto ~2 lines (so half its length, ~1.25 units/char)
+        # while still fitting the longest single word.
+        label_need = max(len(max(label_str.split(), key=len, default="")) * 1.25,
+                         (len(label_str) / 2) * 1.25)
+        needed = max(len(value_str) * 1.45, label_need) + 2
         span_letters = [get_column_letter(c) for c in range(card_start_col, card_end_col + 1)]
         available = sum(ws.column_dimensions[cl].width or 8.43 for cl in span_letters)
         if available < needed:
             first = get_column_letter(card_start_col)
             current = ws.column_dimensions[first].width or 8.43
             ws.column_dimensions[first].width = current + (needed - available)
+
+        # Merge LAST, after every span cell is styled.
+        if card_end_col > card_start_col:
+            ws.merge_cells(start_row=kpi_label_row, start_column=card_start_col,
+                           end_row=kpi_label_row, end_column=card_end_col)
+            ws.merge_cells(start_row=kpi_value_row, start_column=card_start_col,
+                           end_row=kpi_value_row, end_column=card_end_col)
 
     # adjustintegraterowof the highest quality
     ws.row_dimensions[kpi_label_row].height = 30  # room for wrapped two-line labels

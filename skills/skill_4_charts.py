@@ -7,6 +7,9 @@ from typing import List, Optional
 import openpyxl
 from openpyxl.chart import LineChart, BarChart, PieChart, Reference
 from openpyxl.chart.marker import DataPoint, Marker
+from openpyxl.chart.label import DataLabelList
+from openpyxl.chart.shapes import GraphicalProperties
+from openpyxl.drawing.line import LineProperties
 from openpyxl.utils import column_index_from_string
 
 from skills.skill_1_skeleton import SkeletonInfo, DataType
@@ -186,8 +189,34 @@ def add_chart(
             )
             target_chart.add_data(series_range, titles_from_data=True)
 
+    # Theme palette for series colors, shared with the matplotlib preview.
+    palette = theme_colors.series_colors
+
+    def _color_series(target_chart, start_idx, kind):
+        for i, s in enumerate(target_chart.series):
+            color = palette[(start_idx + i) % len(palette)]
+            gp = GraphicalProperties()
+            if kind == "line":
+                gp.line = LineProperties(solidFill=color, w=28000)  # ~2.2pt
+            else:  # bar / column fill
+                gp.solidFill = color
+            s.graphicalProperties = gp
+
+    def _enable_labels(target_chart, num_fmt):
+        labels = DataLabelList()
+        labels.showVal = True
+        labels.showSerName = labels.showCatName = labels.showLegendKey = False
+        labels.numFmt = num_fmt
+        target_chart.dataLabels = labels
+
+    # Only label dense magnitude charts when there aren't too many points, else
+    # the labels overlap into noise. The rate line is always labelled (few, key).
+    point_count = skeleton.data_end_row - skeleton.data_start_row + 1
+    label_values = point_count <= 12
+
     # Primary axis: magnitude columns.
     _add_series(chart, value_cols)
+    _color_series(chart, 0, "line" if primary_kind == "line" else "bar")
 
     # 添addCategory（X 轴marksignature）
     categories = None
@@ -211,23 +240,35 @@ def add_chart(
             for s in chart.series:
                 s.smooth = False
                 s.marker = Marker(symbol="circle", size=6)
+        if label_values:
+            _enable_labels(chart, "#,##0")
 
     # Secondary axis: rate columns as an overlaid line chart (not for pie charts).
     if rate_cols and primary_kind != "pie":
         rate_chart = LineChart()
         _add_series(rate_chart, rate_cols)
+        _color_series(rate_chart, len(value_cols), "line")
         if categories is not None:
             rate_chart.set_categories(categories)
         for s in rate_chart.series:
             s.smooth = False
             s.marker = Marker(symbol="diamond", size=6)
-        # Give the rate series its own right-hand axis so its scale is independent.
-        rate_chart.y_axis.axId = 200
+        _enable_labels(rate_chart, "0%")
+        # Give the rate series a TRUE secondary axis. A second value axis alone is
+        # not enough — Excel only scales the series independently if the secondary
+        # plot also has its own (hidden) category axis with distinct ids and the
+        # two secondary axes cross each other. Sharing the primary category axis is
+        # what made the rate line collapse onto the primary scale (flat at zero).
+        rate_chart.x_axis.axId = 500    # secondary category axis (hidden)
+        rate_chart.y_axis.axId = 200    # secondary value axis (right side)
         rate_chart.y_axis.title = "Rate"
         rate_chart.y_axis.number_format = "0%"
         rate_chart.y_axis.majorGridlines = None
-        rate_chart.y_axis.crosses = "max"
-        chart.y_axis.crosses = "autoZero"
+        rate_chart.y_axis.crosses = "max"      # draw value axis on the right
+        rate_chart.x_axis.crosses = "max"
+        rate_chart.x_axis.delete = True        # don't show a duplicate date axis
+        rate_chart.y_axis.crossAx = 500        # wire the secondary pair together
+        rate_chart.x_axis.crossAx = 200
         chart += rate_chart
 
     # Calculate chart position

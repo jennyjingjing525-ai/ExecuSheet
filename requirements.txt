@@ -1,2 +1,4 @@
 openpyxl>=3.1
 flask>=3.0
+matplotlib>=3.5  # renders the chart image (preview + embedded in the .xlsx)
+pillow>=9.0      # required by openpyxl to embed the chart image into the .xlsx

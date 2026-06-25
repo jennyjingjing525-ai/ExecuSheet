@@ -111,9 +111,17 @@
           {{ table_html | safe }}
         </div>
 
-        {% if chart_count %}
+        {% if chart_img %}
+          <div style="margin-top:18px;">
+            <div style="font-size:13px;font-weight:600;color:var(--muted);margin-bottom:8px;">Chart preview</div>
+            <div class="preview-box" style="text-align:center;padding:12px;">
+              <img src="{{ chart_img }}" alt="Dashboard chart preview" style="max-width:100%;height:auto;" />
+            </div>
+            <div class="note">📈 This exact chart image is embedded in the downloaded Excel file, below the table.</div>
+          </div>
+        {% elif chart_count %}
           <div class="note">
-            📈 {{ chart_count }} chart{{ 's' if chart_count > 1 else '' }} included — charts render when you open the file in Excel (they can't be shown in this HTML preview).
+            📈 {{ chart_count }} chart{{ 's' if chart_count > 1 else '' }} included — they render when you open the file in Excel.
           </div>
         {% endif %}
 

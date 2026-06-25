@@ -7,6 +7,8 @@ renderer mirrors the cell fills, fonts, number formats and merged KPI cards that
 the Skills pipeline produced, so the preview is faithful to the .xlsx file.
 """
 
+import base64
+import io
 from html import escape
 from datetime import datetime, date
 
@@ -44,6 +46,94 @@ def _format_value(value, number_format: str) -> str:
             return f"{value:,}"
         return f"{value:g}"
     return str(value)
+
+
+def render_chart_png_bytes(spec: dict, series_colors, title: str):
+    """
+    Render the dashboard chart to raw PNG bytes. Shared by the web preview and by
+    the Excel embed so the downloaded file matches the preview exactly. Returns
+    None if matplotlib is unavailable or there is nothing to plot.
+
+    ``spec`` is the chart spec produced at generation time:
+        {categories: [str], value_series: [{name, values}],
+         rate_series: [{name, values}]}
+    """
+    if not spec:
+        return None
+    value_series = spec.get("value_series", [])
+    rate_series = spec.get("rate_series", [])
+    cats = spec.get("categories", [])
+    if not (value_series or rate_series) or not cats:
+        return None
+
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        import matplotlib.ticker as mticker
+    except Exception:
+        return None
+
+    palette = ["#" + c for c in series_colors]
+    n = len(cats)
+    x = list(range(n))
+
+    fig, ax = plt.subplots(figsize=(6.4, 3.7))
+
+    # Magnitude columns as grouped bars on the primary axis.
+    if value_series:
+        m = len(value_series)
+        bw = 0.8 / max(m, 1)
+        for i, s in enumerate(value_series):
+            vals = s["values"][:n]
+            offs = [xi - 0.4 + bw * (i + 0.5) for xi in x]
+            bars = ax.bar(offs, vals, bw, label=s["name"], color=palette[i % len(palette)])
+            if n <= 12:
+                ax.bar_label(bars, fmt="{:,.0f}", fontsize=6, padding=2)
+        ax.set_ylabel("Value")
+        ax.yaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    ax.set_xticks(x)
+    ax.set_xticklabels(cats, rotation=45, ha="right", fontsize=7)
+    ax.margins(x=0.02)
+
+    handles, labels = ax.get_legend_handles_labels()
+
+    # Rate columns as a line on a secondary percentage axis.
+    if rate_series:
+        ax2 = ax.twinx()
+        top = 0
+        for j, s in enumerate(rate_series):
+            vals = s["values"][:n]
+            top = max(top, max(vals) if vals else 0)
+            color = palette[(len(value_series) + j) % len(palette)]
+            ax2.plot(x, vals, "-D", color=color, markersize=5, label=s["name"])
+            for xi, yv in zip(x, vals):
+                ax2.annotate(f"{yv * 100:.0f}%", (xi, yv), textcoords="offset points",
+                             xytext=(0, 7), fontsize=6, ha="center", color=color)
+        ax2.set_ylabel("Rate")
+        ax2.set_ylim(0, top * 1.4 if top else 1)
+        ax2.yaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v * 100:.0f}%"))
+        h2, l2 = ax2.get_legend_handles_labels()
+        handles += h2
+        labels += l2
+
+    ax.set_title(title, fontsize=11, fontweight="bold")
+    if handles:
+        ax.legend(handles, labels, fontsize=7, loc="upper left")
+    fig.tight_layout()
+
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=120)
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def render_chart_png(spec: dict, series_colors, title: str):
+    """Same chart as a base64 data URI, for inline display in the preview page."""
+    png = render_chart_png_bytes(spec, series_colors, title)
+    if png is None:
+        return None
+    return "data:image/png;base64," + base64.b64encode(png).decode()
 
 
 def render_workbook_html(path: str) -> str:

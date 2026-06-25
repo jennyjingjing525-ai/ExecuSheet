@@ -2,8 +2,9 @@
 Theme Module - Color and style theme definitions
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
+from typing import Tuple
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
 
@@ -24,6 +25,11 @@ class ThemeColors:
     kpi_bg: str                    # KPI card background color
     kpi_text: str                  # KPI text color
     kpi_value_text: str            # KPI value text color
+    # Ordered palette for chart series (hex, no '#'); shared by the Excel chart
+    # and the matplotlib preview so they look identical.
+    series_colors: Tuple[str, ...] = field(
+        default=("1F4E78", "8FAADC", "C0504D", "70AD47", "FFC000")
+    )
 
 
 # 🔵 Business blue theme - Executive style
@@ -47,7 +53,8 @@ GRAY_INVESTMENT = ThemeColors(
     border_color="CCCCCC",         # Medium gray
     kpi_bg="595959",               # Medium-deep gray
     kpi_text="FFFFFF",             # White
-    kpi_value_text="FFFFFF"        # White (high contrast on the gray card)
+    kpi_value_text="FFFFFF",       # White (high contrast on the gray card)
+    series_colors=("404040", "A6A6A6", "C0504D", "7F7F7F", "BFBFBF")
 )
 
 

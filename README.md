@@ -4,16 +4,16 @@
 
 ExecuSheet is an open-source AI agent built to solve a universal corporate headache: spending hours manually fixing, coloring, and aligning ugly Excel sheets before sending them to management.
 
-Instead of turning your data into a static web page or a picture, ExecuSheet takes a raw `.xlsx` file and rewires it into a beautifully formatted, **native Excel dashboard**. When your manager opens the output file in Microsoft Excel, the spreadsheet looks like it was designed by a top-tier consulting firm — crisp typography, corporate color palettes, summary cards, and interactive charts — all as native Excel objects they can review, edit, and audit.
+ExecuSheet takes a raw `.xlsx` file and rewires it into a beautifully formatted, **native Excel dashboard**. When your manager opens the output file, the spreadsheet looks like it was designed by a top-tier consulting firm — crisp typography, corporate color palettes, and summary KPI cards, all as native, editable Excel cells they can review and audit. The trend chart sits below the table; the web UI renders it as a high-fidelity image (pixel-identical to the on-screen preview, and consistent across Excel, WPS, Numbers, and Google Sheets), while the Python API emits a native, editable Excel chart.
 
-In one pipeline run, ExecuSheet inspects your data, applies a business theme, builds KPI cards, and lays out native Excel charts — no manual formatting required.
+In one pipeline run, ExecuSheet inspects your data, applies a business theme, builds KPI cards, and lays out the chart — no manual formatting required.
 
 ## What's Inside
 
 A lightweight, privacy-conscious tool driven by a multi-step pipeline that splits the heavy lifting into two parts:
 
 - **The Blueprint Reader (Planning).** ExecuSheet scans your spreadsheet *structure* — column headers and data types — to figure out what the data is about, flag the numeric columns that make good KPIs, and pick a color theme. This is **Skill 1 (Skeleton Detection)**: it infers the data range, headers, and column types by reading layout metadata.
-- **The Code-Driven Restyler (Local Execution).** ExecuSheet runs local Python (openpyxl) operations to rebuild the Excel file. It hides default gridlines, injects summary KPI cards at the very top, right-aligns numerical data, applies proper number formats, and embeds native Excel bar/line charts. This is **Skills 2–4 (Theme Injection, KPI Header, Chart Layout)**.
+- **The Code-Driven Restyler (Local Execution).** ExecuSheet runs local Python (openpyxl) operations to rebuild the Excel file. It hides default gridlines, injects summary KPI cards at the very top, right-aligns numerical data, applies proper number formats, and adds a combo chart (amounts as bars, rates as a line on a secondary axis). This is **Skills 2–4 (Theme Injection, KPI Header, Chart Layout)**. The Python API renders this as a native Excel chart; the web UI embeds it as a static image so the download matches the preview exactly.
 
 All processing runs **locally** — the pipeline uses openpyxl with no external service calls, so your data never leaves your machine.
 
@@ -27,7 +27,7 @@ ExecuSheet delivers the best of both worlds. It saves professionals hours of ted
 
 ExecuSheet today is a local pipeline (with a web UI) that styles `.xlsx` files using two built-in themes. Planned next steps:
 
-- [x] **Web UI** — browser-based upload → generate → download (see [app.py](app.py)).
+- [x] **Web UI** — browser-based upload → generate → preview in the browser → download or discard (see [app.py](app.py)).
 - [ ] **CSV support** — ingest `.csv` files directly (in addition to `.xlsx`).
 - [ ] **Industry-specific palettes** — additional tailored color schemes beyond Executive Blue and Investment Gray (e.g. Logistics Charcoal, Finance Green), auto-selected from the detected data domain.
 
@@ -60,9 +60,11 @@ Skill 4: Chart Layout ────────────► Auto-pick chart ty
 
 ```
 ExecuSheet/
-├── app.py                          # Web UI — Flask app (upload → generate → download)
+├── app.py                          # Web UI — Flask app (upload → generate → preview → download)
+├── preview.py                      # Workbook→HTML + chart-image renderer for the preview/embed
 ├── templates/
-│   └── index.html                  # Upload page for the web UI
+│   ├── index.html                  # Upload page for the web UI
+│   └── preview.html                # In-browser preview page (review before downloading)
 ├── pipeline.py                     # Main entry point — ExecutiveSheetPipeline orchestrator
 ├── standard.py                     # Legacy single-function beautifier (auto_beautify_excel)
 │
@@ -98,10 +100,10 @@ ExecuSheet/
 
 ### Option A — Web UI (easiest)
 
-Launch the browser-based app, upload a file, and download the finished dashboard — no code required:
+Launch the browser-based app, upload a file, review the result, then download it — no code required:
 
 ```bash
-pip install flask openpyxl
+pip install -r requirements.txt
 python app.py
 ```
 
@@ -109,9 +111,10 @@ Then open **http://127.0.0.1:5000** in your browser:
 
 1. **Upload** your `.xlsx` file.
 2. **Pick a theme** (Executive Blue or Investment Gray).
-3. Click **Generate Dashboard** — the styled dashboard downloads automatically.
+3. Click **Generate Preview** — the dashboard (table, KPI cards, and chart) renders in the browser.
+4. **Review** it, then **Download** the `.xlsx`, or **Discard** and start over.
 
-Everything runs locally; uploaded files are processed in a temp directory and removed once the dashboard is sent.
+Everything runs locally; uploaded files are processed in a temp directory and removed immediately after generation. The generated dashboard is kept only until you download or discard it (and abandoned previews are swept after an hour).
 
 ### Option B — Python API
 
@@ -175,7 +178,8 @@ print(skeleton.date_columns)     # ['A']
 `text_columns`, `date_columns`. Method: `summary()` returns a formatted report.
 
 `ColumnInfo` attributes: `column_letter`, `column_index`, `header_name`, `data_type`,
-`non_empty_count`, `sample_values`.
+`non_empty_count`, `sample_values`, `numeric_values` (cached numeric data used for
+robust KPI aggregation).
 
 `DataType` enum: `TEXT`, `INTEGER`, `FLOAT`, `PERCENTAGE`, `DATE`, `CURRENCY`, `UNKNOWN`.
 
@@ -236,13 +240,15 @@ The module also exposes style factories used by the Skills:
 - **Python 3.8+** (developed and tested on 3.13)
 - **openpyxl** — Excel reading/writing, styling, and native charts
 - **Flask** — web UI ([app.py](app.py)); optional if you only use the Python API
+- **matplotlib** — renders the chart image shown in the preview and embedded in the web UI's output (optional if you only use the Python API, which uses native charts)
+- **Pillow** — required by openpyxl to embed the chart image into the `.xlsx`
 - **dataclasses / enum** — data structure definitions
 - **datetime** — date detection
 
 Install the runtime dependencies:
 
 ```bash
-pip install openpyxl flask
+pip install -r requirements.txt
 ```
 
 ---
